@@ -104,15 +104,22 @@ ReAct 循环最大 6 轮，每轮的思考、工具调用、工具结果全部�
 | `aiops.llm.provider=mock`（默认） | `MockLlmProvider` | 规则+模板产出结构化结果，**无需 API Key 即可完整演示** |
 | `aiops.llm.provider=deepseek` | `DeepSeekLlmProvider` | 基于 Spring AI 调用 DeepSeek，带指数退避重试 + 失败降级回 Mock |
 
-两者接口契约完全一致。启用真实模型只需设置环境变量：
+两者接口契约完全一致。启用真实模型只需在 `.env` 中改两行：
 
-```powershell
-$env:DEEPSEEK_API_KEY = "sk-xxxx"
-$env:LLM_PROVIDER = "deepseek"
+```ini
+LLM_PROVIDER=deepseek
+DEEPSEEK_API_KEY=sk-xxxx        # 注意不要带 # 注释符，否则不生效
 ```
+
+改完重启服务，日志会输出 `当前 LLM 实现：deepseek` 确认已生效。
 
 > Mock 模式下的**工具调用是真实执行的**：同样会实际调用 monitor/alert/knowledge 服务取数，
 > 只是推理文本由模板生成。因此「智能体调用工具干活」的业务闭环与真实模型一致。
+
+**实现要点。** `MockLlmProvider` 始终注册（不随 provider 开关），因为它同时是
+`DeepSeekLlmProvider` 的降级兜底；若按条件注册，切到 deepseek 后 Mock Bean 不存在，
+DeepSeek 构造时注入失败会导致服务整体起不来——降级方案反而在需要它时不可用。
+此时两个 `LlmProvider` Bean 并存，由 `@Primary` 标记真实实现为首选。
 
 ### 5. 工单状态机（对应 TC-07）
 

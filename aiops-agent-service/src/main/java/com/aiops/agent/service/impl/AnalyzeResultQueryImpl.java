@@ -101,7 +101,9 @@ public class AnalyzeResultQueryImpl implements AnalyzeResultQuery {
 
         return AnalyzeResult.builder()
                 .eventId(eventId)
-                .llmProvider("history")
+                // 历史结果回放：fault_report 未持久化当时使用的模型，
+                // 故标注为 unknown，避免与「当前配置的模型」混淆。
+                .llmProvider("unknown")
                 .classification(classification)
                 .rca(rca)
                 .remediation(remediation)

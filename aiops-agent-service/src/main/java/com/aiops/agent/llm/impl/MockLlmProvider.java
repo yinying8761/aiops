@@ -4,7 +4,6 @@ import com.aiops.agent.llm.LlmProvider;
 import com.aiops.agent.llm.LlmToolDecision;
 import com.aiops.common.util.JsonUtils;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -24,10 +23,17 @@ import java.util.regex.Pattern;
  * <p>虽然不调用真实模型，但**工具选择逻辑是真实执行的**：它同样会产出 tool_call 决策，
  * 由编排层实际调用 monitor/alert/knowledge 服务取数，因此「Agent 调用工具干活」的
  * 业务闭环与真实模型一致，差别仅在推理文本由模板生成。
+ *
+ * <p><b>为何始终注册（不加 @ConditionalOnProperty）</b>：
+ * 它同时是 {@code DeepSeekLlmProvider} 的降级兜底实现。若按 provider 条件注册，
+ * 一旦切到 deepseek，本 Bean 就不存在，导致 DeepSeekLlmProvider 构造时注入失败、
+ * 服务整体起不来——「降级方案」反而在需要它的场景下不可用。
+ * 该类只是规则与模板逻辑，无外部依赖、开销可忽略，常驻是更稳妥的选择。
+ * 实际使用哪个实现由 {@link com.aiops.agent.service.impl.AgentOrchestratorImpl}
+ * 按 {@code aiops.llm.provider} 选取主实现决定。
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(name = "aiops.llm.provider", havingValue = "mock", matchIfMissing = true)
 public class MockLlmProvider implements LlmProvider {
 
     /** 从提示词中提取告警类型 */

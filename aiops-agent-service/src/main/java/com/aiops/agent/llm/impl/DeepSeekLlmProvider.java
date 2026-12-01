@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -39,9 +40,14 @@ import java.util.Map;
  *   <li>JSON 解析失败时用 JsonUtils 做平衡括号截取；</li>
  *   <li>多次失败后降级到 Mock，保证主链路不中断。</li>
  * </ul>
+ *
+ * <p>标注 {@code @Primary}：MockLlmProvider 常驻（作为降级兜底），
+ * 当 provider=deepseek 时两个 LlmProvider Bean 同时存在，
+ * 编排器按类型注入需明确首选真实实现。
  */
 @Slf4j
 @Component
+@Primary
 @ConditionalOnProperty(name = "aiops.llm.provider", havingValue = "deepseek")
 public class DeepSeekLlmProvider implements LlmProvider {
 
