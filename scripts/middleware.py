@@ -14,7 +14,11 @@ RABBIT = "aiops-rabbitmq"
 CREATE = {
     NACOS: [
         "docker", "run", "-d", "--name", NACOS, "--restart", "unless-stopped",
-        "-p", "8848:8848", "-p", "9848:9848",
+        # 主端口用 18848 而非默认 8848：
+        # Nacos 客户端 gRPC 端口固定为「主端口 + 1000」，默认会落在 9848；
+        # Windows 的 Hyper-V/WSL 会保留 9181-9980 等区间，导致 9848 无法绑定，
+        # 客户端报 "Client not connected, current status:STARTING" 而注册失败。
+        "-p", "18848:8848", "-p", "19848:9848", "-p", "19849:9849",
         "-e", "MODE=standalone",
         "nacos/nacos-server:v2.4.3",
     ],
@@ -27,7 +31,8 @@ CREATE = {
     ],
 }
 
-PORTS = {NACOS: [("8848", "Nacos 控制台")], RABBIT: [("5672", "AMQP"), ("15672", "管理台")]}
+PORTS = {NACOS: [("18848", "Nacos 控制台"), ("19848", "gRPC")],
+         RABBIT: [("5672", "AMQP"), ("15672", "管理台")]}
 
 
 def run(args, check=False):
@@ -96,6 +101,32 @@ def stop():
     return 0
 
 
+def _excluded_ranges():
+    """读取 Windows 保留的 TCP 端口区间。
+
+    Hyper-V / WSL 会动态保留若干端口段，落进去的端口无法绑定，
+    Docker 会报 "An attempt was made to access a socket in a way
+    forbidden by its access permissions"。Nacos 的 gRPC 端口尤其容易中招。
+    """
+    try:
+        out = subprocess.run(["netsh", "interface", "ipv4", "show",
+                              "excludedportrange", "protocol=tcp"],
+                             capture_output=True, text=True,
+                             encoding="utf-8", errors="ignore", timeout=10).stdout
+    except Exception:
+        return []
+    ranges = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            ranges.append((int(parts[0]), int(parts[1])))
+    return ranges
+
+
+def _reserved(port, ranges):
+    return any(lo <= port <= hi for lo, hi in ranges)
+
+
 def check():
     """检查端口与控制台可用性。"""
     import socket
@@ -113,8 +144,22 @@ def check():
                 s.settimeout(1.0)
                 ok = s.connect_ex(("127.0.0.1", int(port))) == 0
             print(f"       :{port:<6} {label:<12} {'可访问' if ok else '不可访问'}")
+
+    # 端口落在系统保留区间时给出明确提示，而不是让用户对着启动失败猜
+    ranges = _excluded_ranges()
+    blocked = [(label, port) for ports in PORTS.values()
+               for port, label in ports if _reserved(int(port), ranges)]
+    if blocked:
+        print()
+        for label, port in blocked:
+            print(f"  [警告] 端口 {port}（{label}）落在 Windows 保留区间内，无法绑定")
+        print("         解决：管理员执行")
+        print("           net stop winnat")
+        print("           net start winnat")
+        print("         或改用其它端口后重新创建容器")
+
     print()
-    print("  Nacos      : http://127.0.0.1:8848/nacos")
+    print("  Nacos      : http://127.0.0.1:18848/nacos")
     print("  RabbitMQ   : http://127.0.0.1:15672  (aiops / aiops123)")
     return 0
 

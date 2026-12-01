@@ -358,7 +358,7 @@ aiops/
 
 ```powershell
 docker run -d --name aiops-nacos --restart unless-stopped `
-  -p 8848:8848 -p 9848:9848 `
+  -p 18848:8848 -p 19848:9848 `
   -e MODE=standalone `
   nacos/nacos-server:v2.4.3
 
@@ -369,8 +369,25 @@ docker run -d --name aiops-rabbitmq --restart unless-stopped `
   rabbitmq:3.13-management
 ```
 
-- Nacos 控制台：<http://127.0.0.1:8848/nacos>（默认 nacos/nacos）
+- Nacos 控制台：<http://127.0.0.1:18848/nacos>（默认 nacos/nacos）
 - RabbitMQ 控制台：<http://127.0.0.1:15672>（aiops / aiops123）
+
+> **为什么 Nacos 用 18848 而不是默认的 8848**
+>
+> Nacos 客户端需要连 gRPC 端口，且该端口固定为「主端口 + 1000」。
+> 用默认 8848 时 gRPC 会落到 9848，而 Windows 的 Hyper-V / WSL
+> 会动态保留 9181-9980 这类区间占用端口，导致 Docker 无法绑定：
+>
+> ```
+> docker: Error response from daemon: ports are not available ...
+> bind: An attempt was made to access a socket in a way forbidden by its access permissions
+> ```
+>
+> 此时服务启动会直接失败，日志显示
+> `ErrCode:-401, ErrMsg:Client not connected, current status:STARTING`。
+> 改用 18848 后 gRPC 落在 19848，可稳定避开保留区间。
+>
+> 想查本机保留区间：`netsh interface ipv4 show excludedportrange protocol=tcp`
 
 ### 10.2 打开开关
 
@@ -378,7 +395,7 @@ docker run -d --name aiops-rabbitmq --restart unless-stopped `
 
 ```ini
 NACOS_ENABLED=true
-NACOS_ADDR=127.0.0.1:8848
+NACOS_ADDR=127.0.0.1:18848
 NACOS_IP=127.0.0.1          # 本机装有 Radmin VPN 等虚拟网卡时必填，否则会注册到错误网卡
 MQ_ENABLED=true
 RABBITMQ_HOST=127.0.0.1
@@ -441,3 +458,23 @@ alert-service ──投递──▶ aiops.alert.exchange ──▶ aiops.agent.a
 
 把 `.env` 中 `NACOS_ENABLED`、`MQ_ENABLED` 改回 `false` 并重启即可，
 不需要删除容器；容器可用 `docker stop aiops-nacos aiops-rabbitmq` 暂停。
+
+### 10.5 开机后启动顺序（重要）
+
+电脑重启后 Docker Desktop 不会自启，需按顺序操作，否则服务会启动失败：
+
+```
+1. 启动 Docker Desktop，等托盘图标变绿
+2. 双击 中间件.bat → 选 3 查看状态，确认 4 个端口都「可访问」
+3. 再双击 启动.bat
+```
+
+**为什么不能颠倒**：Nacos 容器起来后还要约 30～60 秒初始化。
+若此时就启动 Java 服务，注册会失败并直接终止进程，日志报：
+
+```
+ErrCode:-401, ErrMsg:Client not connected, current status:STARTING
+```
+
+碰到这种情况不用排查，等 Nacos 就绪后重跑 `启动.bat` 即可
+（`中间件.bat` 的「查看状态」就是用来确认这一点的）。
