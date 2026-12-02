@@ -363,36 +363,35 @@ aiops/
 
 ### 10.1 用 Docker 启动中间件
 
-```powershell
-docker run -d --name aiops-nacos --restart unless-stopped `
-  -p 18848:8848 -p 19848:9848 `
-  -e MODE=standalone `
-  nacos/nacos-server:v2.4.3
+推荐直接用脚本，它会**自动挑选未被系统保留的端口**：
 
-docker run -d --name aiops-rabbitmq --restart unless-stopped `
-  -p 5672:5672 -p 15672:15672 `
-  -e RABBITMQ_DEFAULT_USER=aiops `
-  -e RABBITMQ_DEFAULT_PASS=aiops123 `
-  rabbitmq:3.13-management
+```powershell
+python scripts\middleware.py start     # 启动并自动选端口
+python scripts\middleware.py status    # 查看实际端口与可访问性
+python scripts\middleware.py stop      # 停止
 ```
 
-- Nacos 控制台：<http://127.0.0.1:18848/nacos>（默认 nacos/nacos）
-- RabbitMQ 控制台：<http://127.0.0.1:15672>（aiops / aiops123）
+或双击 `中间件.bat`，按菜单选择。
 
-> **为什么 Nacos 用 18848 而不是默认的 8848**
+> **为什么不能写死端口**
 >
-> Nacos 客户端需要连 gRPC 端口，且该端口固定为「主端口 + 1000」。
-> 用默认 8848 时 gRPC 会落到 9848，而 Windows 的 Hyper-V / WSL
-> 会动态保留 9181-9980 这类区间占用端口，导致 Docker 无法绑定：
+> Windows 的 Hyper-V / WSL **每次开机都会重新保留一批 TCP 端口段**，
+> 而且范围每次不同（例如某次是 9181-9980，另一次是 5370-5969）。
+> 一旦目标端口落进去，Docker 就绑不上：
 >
 > ```
 > docker: Error response from daemon: ports are not available ...
 > bind: An attempt was made to access a socket in a way forbidden by its access permissions
 > ```
 >
-> 此时服务启动会直接失败，日志显示
-> `ErrCode:-401, ErrMsg:Client not connected, current status:STARTING`。
-> 改用 18848 后 gRPC 落在 19848，可稳定避开保留区间。
+> 表现为：Nacos 服务注册失败（`ErrCode:-401 Client not connected`），
+> 或 RabbitMQ 容器启动即退出（日志里那两行 `broker forced connection
+> closure with reason 'shutdown'` 只是关闭时的正常断连，不是故障原因）。
+>
+> 因此 `middleware.py` 会依次尝试 5672 → 15673 → 25672 → 35672 等候选，
+> 跳过被保留或被占用的，**并把最终端口自动写回 `.env` 的 `RABBITMQ_PORT`**，
+> 无需手工维护。Nacos 同理（注意其 gRPC 端口固定为「主端口 + 1000」，
+> 脚本会一并映射，否则客户端连不上）。
 >
 > 想查本机保留区间：`netsh interface ipv4 show excludedportrange protocol=tcp`
 
@@ -402,13 +401,13 @@ docker run -d --name aiops-rabbitmq --restart unless-stopped `
 
 ```ini
 NACOS_ENABLED=true
-NACOS_ADDR=127.0.0.1:18848
 NACOS_IP=127.0.0.1          # 本机装有 Radmin VPN 等虚拟网卡时必填，否则会注册到错误网卡
 MQ_ENABLED=true
 RABBITMQ_HOST=127.0.0.1
-RABBITMQ_PORT=5672
 RABBITMQ_USER=aiops
 RABBITMQ_PASSWORD=aiops123
+
+# NACOS_ADDR / RABBITMQ_PORT 由 middleware.py start 自动写入，无需手工填
 
 # 网关改为按服务名负载均衡（不配则仍走固定端口）
 AUTH_URI=lb://aiops-auth-service
