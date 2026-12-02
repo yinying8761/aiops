@@ -1,4 +1,6 @@
 ﻿server:
+  # Localhost only: external clients must go through the gateway
+  address: 127.0.0.1
   port: 8090
 spring:
   application:

@@ -132,7 +132,20 @@ def preflight():
     if not os.path.exists(JAVA) and JAVA == "java":
         problems.append("未找到 java，请安装 JDK 17+ 或设置 JAVA_HOME")
 
-    for label, host, port in [("MySQL", "127.0.0.1", 3306), ("Redis", "127.0.0.1", 6379)]:
+    # 连接地址同样来自环境变量/.env：远程 MySQL 或 SSH 隧道时 3306 不一定在本机
+    env = build_env()
+    db_host = env.get("MYSQL_HOST", "127.0.0.1")
+    try:
+        db_port = int(env.get("MYSQL_PORT", "3306") or 3306)
+    except ValueError:
+        db_port = 3306
+    redis_host = env.get("REDIS_HOST", "127.0.0.1")
+    try:
+        redis_port = int(env.get("REDIS_PORT", "6379") or 6379)
+    except ValueError:
+        redis_port = 6379
+
+    for label, host, port in [("MySQL", db_host, db_port), ("Redis", redis_host, redis_port)]:
         if not port_open(port, host):
             problems.append(f"{label} 未启动（{host}:{port} 连接失败）")
 
@@ -152,8 +165,8 @@ def preflight():
         return False
 
     print(f"[自检] Java   : {JAVA}")
-    print(f"[自检] MySQL  : 127.0.0.1:3306 OK")
-    print(f"[自检] Redis  : 127.0.0.1:6379 OK")
+    print(f"[自检] MySQL  : {db_host}:{db_port} OK")
+    print(f"[自检] Redis  : {redis_host}:{redis_port} OK")
     print(f"[自检] jar    : {len(SERVICES)} 个齐全")
     print()
     return True

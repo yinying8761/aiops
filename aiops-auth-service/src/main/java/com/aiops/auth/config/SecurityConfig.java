@@ -1,7 +1,11 @@
 package com.aiops.auth.config;
 
+import com.aiops.common.api.Result;
+import com.aiops.common.api.ResultCode;
+import com.aiops.common.constant.CommonConstants;
 import com.aiops.common.security.JwtTokenProvider;
 import com.aiops.common.security.LoginUser;
+import com.aiops.common.util.JsonUtils;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,7 +14,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -21,6 +27,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -30,6 +37,7 @@ import java.util.List;
  */
 @Configuration
 @RequiredArgsConstructor
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtTokenProvider jwtTokenProvider;
@@ -39,14 +47,30 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 默认拒绝：除登录与接口文档外，一律要求已认证。
+                // 认证来源是网关注入的 X-User-* 头（需带共享令牌），或直连时自带的有效 JWT。
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/login", "/actuator/**", "/v3/api-docs/**",
                                 "/swagger-ui/**", "/error").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .anyRequest().permitAll())
+                        .anyRequest().authenticated())
+                // 统一 401 / 403 的 JSON 返回，避免 Spring Security 默认的空响应体
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint((req, res, ex) ->
+                                writeJson(res, HttpServletResponse.SC_UNAUTHORIZED, ResultCode.UNAUTHORIZED))
+                        .accessDeniedHandler((req, res, ex) ->
+                                writeJson(res, HttpServletResponse.SC_FORBIDDEN, ResultCode.FORBIDDEN)))
                 .addFilterBefore(new HeaderAuthFilter(jwtTokenProvider),
                         UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** 以项目统一结构 {code,message,data} 输出 401/403。 */
+    static void writeJson(HttpServletResponse response, int status, ResultCode code) throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(JsonUtils.toJson(Result.fail(code)));
     }
 
     /**
@@ -63,12 +87,17 @@ public class SecurityConfig {
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                         FilterChain chain) throws ServletException, IOException {
-            String uid = request.getHeader("X-User-Id");
-            String username = request.getHeader("X-Username");
-            String rolesHeader = request.getHeader("X-Roles");
+            String uid = request.getHeader(CommonConstants.HEADER_USER_ID);
+            String username = request.getHeader(CommonConstants.HEADER_USERNAME);
+            String rolesHeader = request.getHeader(CommonConstants.HEADER_ROLES);
+
+            // 身份头只信任"带网关共享令牌"的请求；未配置 INTERNAL_TOKEN 时保持原行为。
+            String expectedToken = System.getenv(CommonConstants.ENV_INTERNAL_TOKEN);
+            boolean gatewayTrusted = expectedToken == null || expectedToken.isBlank()
+                    || expectedToken.equals(request.getHeader(CommonConstants.HEADER_GATEWAY_TOKEN));
 
             LoginUser loginUser = null;
-            if (uid != null && !uid.isBlank()) {
+            if (uid != null && !uid.isBlank() && gatewayTrusted) {
                 List<String> roles = rolesHeader == null || rolesHeader.isBlank()
                         ? List.of() : List.of(rolesHeader.split(","));
                 loginUser = new LoginUser(Long.valueOf(uid), username, username, roles);

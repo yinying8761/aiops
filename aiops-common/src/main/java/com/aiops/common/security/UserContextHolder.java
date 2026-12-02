@@ -15,7 +15,10 @@ import java.util.List;
 
 /**
  * 从当前请求头读取网关透传的登录用户信息。
- * 业务服务不重复解析 JWT，只信任网关写入的 X-User-* 头，保持职责单一。
+ *
+ * <p>业务服务不重复解析 JWT，只信任网关写入的 X-User-* 头；并且要求请求携带
+ * {@code X-Gateway-Token}（与环境变量 {@code INTERNAL_TOKEN} 一致），否则按匿名处理，
+ * 防止绕过网关直连服务、伪造管理员身份。
  */
 public final class UserContextHolder {
 
@@ -29,6 +32,15 @@ public final class UserContextHolder {
             return LoginUser.anonymous();
         }
         HttpServletRequest request = attrs.getRequest();
+
+        // 身份头只信任"带网关共享令牌"的请求：绕过网关直连、或伪造 X-User-* 的请求一律视为匿名。
+        // 未配置 INTERNAL_TOKEN 时保持原有行为（向后兼容）。
+        String expectedToken = System.getenv(CommonConstants.ENV_INTERNAL_TOKEN);
+        if (expectedToken != null && !expectedToken.isBlank()
+                && !expectedToken.equals(request.getHeader(CommonConstants.HEADER_GATEWAY_TOKEN))) {
+            return LoginUser.anonymous();
+        }
+
         String uid = request.getHeader(CommonConstants.HEADER_USER_ID);
         if (uid == null || uid.isBlank()) {
             return LoginUser.anonymous();

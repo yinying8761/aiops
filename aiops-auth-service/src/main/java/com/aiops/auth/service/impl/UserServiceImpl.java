@@ -20,6 +20,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -128,6 +129,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long save(UserSaveRequest request) {
+        requireAdmin();
         boolean isCreate = request.getId() == null;
 
         // 用户名唯一性校验（排除自身）
@@ -184,6 +186,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
+        requireAdmin();
         if (Objects.equals(id, 1L)) {
             throw new BizException(ResultCode.PARAM_ERROR, "内置管理员不可删除");
         }
@@ -193,6 +196,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void updateStatus(Long id, Integer status) {
+        requireAdmin();
         if (Objects.equals(id, 1L) && !Objects.equals(status, 1)) {
             throw new BizException(ResultCode.PARAM_ERROR, "内置管理员不可禁用");
         }
@@ -205,6 +209,22 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<String> listRoleCodes() {
         return roleMapper.selectList(null).stream().map(SysRole::getRoleCode).toList();
+    }
+
+
+    /**
+     * 防御性授权：用户写操作只允许 ADMIN。
+     *
+     * <p>控制器上已有 {@code @PreAuthorize}，这里再校验一次，避免未来出现内部调用、
+     * 新增入口时漏掉注解；同时配合 {@code @PreAuthorize} 形成"接口级 + 服务级"双重防护。
+     */
+    private void requireAdmin() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean admin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (!admin) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
     }
 
     private UserView toView(SysUser user, List<String> roles) {

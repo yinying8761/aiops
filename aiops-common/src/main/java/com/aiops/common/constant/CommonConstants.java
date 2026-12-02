@@ -14,6 +14,13 @@ public final class CommonConstants {
     public static final String HEADER_USER_ID = "X-User-Id";
     public static final String HEADER_USERNAME = "X-Username";
     public static final String HEADER_ROLES = "X-Roles";
+    /**
+     * 网关注入的共享令牌头。下游服务只有在该头与环境变量 INTERNAL_TOKEN 一致时，
+     * 才信任 X-User-* 身份头；否则视为匿名，防止本机/内网伪造管理员身份。
+     */
+    public static final String HEADER_GATEWAY_TOKEN = "X-Gateway-Token";
+    /** 共享令牌的环境变量名（.env 由 scripts/manage.py 注入到所有进程）。 */
+    public static final String ENV_INTERNAL_TOKEN = "INTERNAL_TOKEN";
 
     // ---------- JWT ----------
     public static final String JWT_CLAIM_USER_ID = "uid";

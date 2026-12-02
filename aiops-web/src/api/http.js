@@ -48,6 +48,9 @@ http.interceptors.response.use(
       localStorage.removeItem('aiops_user')
       ElMessage.error(body?.message || '登录已过期，请重新登录')
       router.push('/login')
+    } else if (status === 403) {
+      // 已登录但角色不足：由后端 RBAC 返回，提示后停留在当前页
+      ElMessage.error(body?.message || '无权限执行该操作')
     } else {
       ElMessage.error(body?.message || error.message || '网络异常')
     }

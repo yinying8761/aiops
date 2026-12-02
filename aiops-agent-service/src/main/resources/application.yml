@@ -1,4 +1,6 @@
 ﻿server:
+  # Localhost only: external clients must go through the gateway
+  address: 127.0.0.1
   port: 8084
 
 spring:
@@ -13,7 +15,7 @@ spring:
         ip: ${NACOS_IP:127.0.0.1}
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://127.0.0.1:3306/aiops?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/aiops?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
     password: ${MYSQL_PASSWORD:CHANGE_ME}
     hikari:

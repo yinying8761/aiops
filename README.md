@@ -131,6 +131,13 @@ PENDING ──接单──▶ PROCESSING ──解决──▶ RESOLVED ──�
 
 非法跃迁（如「已关闭 → 处理中」）由白名单校验直接拒绝，返回 `50002`。每次变更写 `ticket_log` 形成完整时间线。
 
+### 6. 接口级 RBAC 与身份边界
+
+- **网关授权**：白名单只保留登录与接口文档；`/auth/users/**`、`/auth/roles` 要求 `ADMIN`，越权返回 HTTP 403 + `20002`。
+- **服务端授权**：认证服务改为 `anyRequest().authenticated()`，用户管理接口叠加 `@PreAuthorize("hasRole('ADMIN')")`，服务层 `requireAdmin()` 再兜底一次。
+- **身份边界**：8081–8087、8090 仅监听 `127.0.0.1`；网关注入 `X-Gateway-Token`（来自 `INTERNAL_TOKEN`），服务校验通过后才信任 `X-User-*`，直连伪造身份头无效。
+- **回归**：`python scripts\rbac_test.py`，匿名/越权/管理员/直连四类共 12 个断言，当前 **12/12 通过**。
+
 ---
 
 ## 三、快速开始
@@ -257,6 +264,14 @@ python scripts\e2e_test.py
 | TC-09 | SSE 流式输出 | PASS（31 个步骤事件） |
 | TC-10 | 知识库检索 | PASS |
 
+### 权限与安全回归
+
+```powershell
+python scripts\rbac_test.py
+```
+
+覆盖匿名访问、普通运维越权、管理员正常操作、直连伪造身份四类共 12 个断言，**12/12 通过**。
+
 ### 视觉验收
 
 ```powershell
@@ -313,6 +328,7 @@ aiops/
 │   ├── web.py                  # 前端启动/停止
 │   ├── acceptance.py           # 交付验收（清库重建→全链路→前端）
 │   ├── e2e_test.py             # 全链路联调（TC-01~TC-10）
+│   ├── rbac_test.py            # 接口级 RBAC / 身份边界回归
 │   ├── gen_demo_sheet.py       # 生成验收演示单页
 │   ├── gen_bats.py             # 生成启动脚本（GBK 编码）
 │   ├── screenshot*.py          # 页面截图验收
@@ -335,6 +351,7 @@ aiops/
 | 文档 | 说明 |
 |---|---|
 | [docs/项目技术文档.docx](docs/项目技术文档.docx) | 需求分析、项目设计、任务分工、项目实现、项目测试、项目总结 六大部分 |
+| [docs/安全加固与接口级RBAC-迭代文档.md](docs/安全加固与接口级RBAC-迭代文档.md) | 权限问题描述、复现步骤、解决方案与实施验证记录 |
 | [docs/综合项目实训任务书.docx](docs/综合项目实训任务书.docx) | 课程任务书 |
 | [docs/AIOps平台-验收演示步骤单页.docx](docs/AIOps平台-验收演示步骤单页.docx) | A4 单页，验收当天照着做 |
 | [docs/AIOps平台-验收演示步骤单页.pdf](docs/AIOps平台-验收演示步骤单页.pdf) | 同上，PDF 版便于打印 |

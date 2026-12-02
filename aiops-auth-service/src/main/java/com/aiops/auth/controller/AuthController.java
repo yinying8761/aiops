@@ -9,6 +9,7 @@ import com.aiops.common.api.PageResult;
 import com.aiops.common.api.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -59,6 +60,7 @@ public class AuthController {
     /**
      * 用户分页查询。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/users")
     public Result<PageResult<UserView>> pageUsers(
             @RequestParam(defaultValue = "1") long pageNum,
@@ -71,6 +73,7 @@ public class AuthController {
     /**
      * 新增或更新用户。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/users")
     public Result<Long> saveUser(@Valid @RequestBody UserSaveRequest request) {
         return Result.ok(request.getId() == null ? "新增成功" : "更新成功", userService.save(request));
@@ -79,6 +82,7 @@ public class AuthController {
     /**
      * 更新用户（RESTful 风格，等价于 POST /auth/users + id）。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/users/{id}")
     public Result<Long> updateUser(@PathVariable Long id, @Valid @RequestBody UserSaveRequest request) {
         request.setId(id);
@@ -88,6 +92,7 @@ public class AuthController {
     /**
      * 删除用户。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/users/{id}")
     public Result<Void> deleteUser(@PathVariable Long id) {
         userService.delete(id);
@@ -97,6 +102,7 @@ public class AuthController {
     /**
      * 启用/禁用用户。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/users/{id}/status")
     public Result<Void> updateStatus(@PathVariable Long id, @RequestParam Integer status) {
         userService.updateStatus(id, status);
@@ -106,6 +112,7 @@ public class AuthController {
     /**
      * 角色编码列表（供分配下拉框）。
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/roles")
     public Result<List<String>> listRoles() {
         return Result.ok(userService.listRoleCodes());
