@@ -1,4 +1,4 @@
-﻿server:
+server:
   # Localhost only: external clients must go through the gateway
   address: 127.0.0.1
   port: 8083
@@ -44,6 +44,14 @@ management:
   endpoint:
     health:
       show-details: always
+
+aiops:
+  # 指标越线后上报给告警服务的地址（服务间直连，不经网关）
+  alert:
+    url: ${ALERT_URL:http://127.0.0.1:8082}
+  # 与网关→服务身份边界一致；配置后，告警服务才信任本请求携带的身份头
+  internal:
+    token: ${INTERNAL_TOKEN:}
 
 logging:
   level:

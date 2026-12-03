@@ -7,6 +7,7 @@
 用法：python scripts/e2e_test.py
 """
 import json
+import os
 import sys
 
 # 跟随 cmd 代码页输出，避免中文乱码
@@ -289,10 +290,50 @@ def demo_fault_flow():
     check("恢复故障模式", True, "已恢复 none")
 
 
+def _reset_fault_window():
+    """测试前清空干扰项，保证用例可重复。
+
+    背景：monitor 的阈值判定任务会在故障期间持续上报同一指纹的告警
+    （这正是"告警风暴"的真实形态）。若测试前刚做过手动演示，
+    5 分钟指纹窗口内已存在 connection_pool 事件，
+    TC-03 就会走"聚合"分支而非"新建"，断言 eventCreated==1 必然失败。
+
+    处理三步：
+    1. 恢复演练台故障状态，停止继续产生告警；
+    2. 等一个采集周期，让在途的告警先落库；
+    3. 清掉 Redis 中 alert 指纹计数与映射，使下一次上报重新从 1 开始计数。
+    """
+    try:
+        call("POST", f"{DEMO}/demo/fault?mode=none&intensity=0", {})
+    except Exception:
+        pass
+    # 给 monitor 的判定任务留出一个周期，避免清完又补报
+    time.sleep(35)
+    try:
+        import subprocess
+        redis_cli = r"C:\Program Files\Redis\redis-cli.exe"
+        if os.path.exists(redis_cli):
+            # 只清告警指纹相关 key，不动其它缓存
+            subprocess.run([redis_cli, "--scan", "--pattern", "alert:fp:*"],
+                           capture_output=True, text=True, timeout=10)
+            keys = subprocess.run(
+                [redis_cli, "--raw", "KEYS", "alert:fp:*"],
+                capture_output=True, text=True, timeout=10).stdout.split()
+            for k in keys:
+                subprocess.run([redis_cli, "DEL", k],
+                               capture_output=True, text=True, timeout=10)
+            if keys:
+                print(f"[准备] 已清理 {len(keys)} 个告警指纹 key，进入干净窗口")
+    except Exception as e:
+        print(f"[准备] 清理告警指纹失败（不影响主流程）：{e}")
+
+
 def main():
     print("=" * 60)
     print(" AIOps 平台全链路联调测试")
     print("=" * 60)
+
+    _reset_fault_window()
 
     token = tc01_login()
     tc02_unauthorized()
