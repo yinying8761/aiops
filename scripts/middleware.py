@@ -167,12 +167,10 @@ def start():
     if not docker_ready():
         return 1
 
-    create_args, nacos_port, amqp_port = build_create_args()
-
     for name in (NACOS, RABBIT):
         state = container_state(name)
         if state == "running":
-            print(f"[已运行] {name}（如需换端口请先 stop）")
+            print(f"[已运行] {name}")
             continue
         if state == "stopped":
             # 已存在的容器可能因端口被系统保留而无法启动，先尝试 start，
@@ -186,12 +184,25 @@ def start():
             print(f"[重建] {name}：原端口已失效（{result.stderr.strip()[:80]}）")
             run(["docker", "rm", "-f", name])
 
-        print(f"[创建] {name} （首次需拉取镜像，可能较慢）")
+        # 只有需要新建容器时才选端口，避免与已存在容器的端口不一致
+        create_args, _, _ = build_create_args()
+        print(f"[创建] {name}（首次需拉取镜像，可能较慢）")
         result = subprocess.run(create_args[name], capture_output=True, text=True,
                                 encoding="utf-8", errors="ignore")
         if result.returncode != 0:
             print(f"[失败] {name}: {result.stderr.strip()[:200]}")
             return 1
+
+    # 端口以「容器实际映射」为准同步到 .env：
+    # 复用已存在容器时，它用的不一定是本次新选的端口。
+    nacos_port = next((int(p) for p, l in _container_ports(NACOS)
+                       if l == "Nacos 控制台"), None)
+    amqp_port = next((int(p) for p, l in _container_ports(RABBIT)
+                      if l == "AMQP"), None)
+    if nacos_port and amqp_port:
+        sync_env(nacos_port, amqp_port)
+    else:
+        print("[警告] 未能读取容器端口映射，.env 未同步，请检查容器日志")
 
     sync_env(nacos_port, amqp_port)
 
